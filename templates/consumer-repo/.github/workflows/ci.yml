@@ -61,6 +61,7 @@ jobs:
       # 語言相關的檢查預設都是關的，用到哪個開哪個（adopt.sh 會依偵測結果填好）
       run-python: true
       python-version: "3.12"
+      # run-node: true             # 有 package.json 的專案打開；package.json 在子目錄時再加 node-working-directory: "web"
       # run-dotnet: true           # C# / .NET 專案打開；有多個 .sln 時再加 dotnet-project: "src/App.sln"
       run-docker-build: true
       run-hadolint: true         # 有 Dockerfile 才有作用：build 之前先檢查 Dockerfile 寫法
