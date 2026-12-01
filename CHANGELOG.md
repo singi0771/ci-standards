@@ -12,6 +12,32 @@
 
 ---
 
+## [2.7.0] — 2026-12-01
+
+`ci-reusable` 新增 Node 檢查（`run-node`），在 `CI Gate` job 內執行，取代各專案另建的 Node job／workflow。
+
+### 需要專案動作
+- Node 專案要採用的：重跑導入腳本（`adopt.sh` / `adopt.ps1`），根目錄有 `package.json` 時會補上 `run-node: true`；
+  `package.json` 在子目錄的，手動加 `run-node: true` 與 `node-working-directory`。
+- 另建了 Node job 或另一支 Node workflow（例如 `ci-lang.yml`、`ci-node.yml`）的專案：改用 `run-node` 後刪除。
+  另一支 workflow 不受 2.6.0 呼叫端 `pull_request.branches` 限制，發往 develop 的 PR 仍會執行並計費；
+  若該 job 被設為 required check，一併從分支保護移除。
+- 根目錄有 `package.json` 但 Node 檢查放在別的 runner（例如需要 Windows）的專案：導入腳本補上的 `run-node` 改為 `false`。
+
+### 新增
+- `ci-reusable.yml`：`run-node`、`node-version`、`node-working-directory`、`node-scripts` 四個 input（預設關）。
+  - 依 lockfile 決定套件管理工具：`pnpm-lock.yaml` → `pnpm install --frozen-lockfile`、`yarn.lock` → `yarn install --immutable`（Yarn 1 為 `--frozen-lockfile`）、
+    `package-lock.json`／`npm-shrinkwrap.json` → `npm ci`；沒有 lockfile 失敗。pnpm／yarn 經 corepack 啟用（Node 25 起未內附時安裝釘版的 corepack）。
+  - `node-version` 空白時依序採用 `.nvmrc`、`.node-version`、`22`。
+  - 依序執行 `node-scripts`（預設 `lint typecheck test build`）中 `package.json` 有定義的 script；一項失敗仍執行其餘各項，結果列在 job summary。
+    一個都沒定義時通過並顯示警告（比照 pytest 沒有測試）。
+  - 結果納入 `Evaluate all CI results` 判定（開了就必須 success），不另開 job。
+- 導入腳本：根目錄有 `package.json` 時 `run-node: true`；偵測結果多印 Node 一行。
+- 本 repo 的 CI 以 `tests/node`（npm、附 `.nvmrc`）與 `tests/node-pnpm`（pnpm、經 corepack 依 `packageManager` 啟用）實際執行 `run-node`，兩者皆無相依套件。
+
+### 文件
+- README 參數表、前端專案、涵蓋範圍；KNOWN-LIMITATIONS 改為「只內建 Python、Node 與 .NET」，前端一節改列剩餘限制。
+
 ## [2.6.0] — 2026-11-26
 
 範本的 CI／Security 只在 PR 發往正式分支時執行，功能分支 → develop 的 PR 不再執行，降低私有 repo 的 Actions 分鐘數。

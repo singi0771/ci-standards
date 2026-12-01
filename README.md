@@ -153,7 +153,7 @@ bash /tmp/adopt.sh --notify "@帳號 @組織/team" --flow develop
 ### 導入檢查清單
 
 - [ ] `ci.yml`、`security.yml` 的 `uses:` 指向 `singi0771/ci-standards/...@v2`
-- [ ] `run-python`、`run-dotnet`、`run-docker-build`、`scan-docker-image` 與專案技術一致
+- [ ] `run-python`、`run-node`、`run-dotnet`、`run-docker-build`、`scan-docker-image` 與專案技術一致
 - [ ] 呼叫端的 `pull_request` 未設定 `paths-ignore`
 - [ ] job id 維持 `ci`、`security`
 - [ ] 無殘留 `.new` 檔
@@ -283,6 +283,10 @@ Semgrep 結果一律存為 artifact `semgrep-sarif`，不上傳 Security 分頁�
 | `run-python` | boolean | `false` | 執行 ruff 與 pytest。`pyproject.toml` 含 `[project]` 或 `[build-system]` 時先 `pip install -e .` |
 | `python-version` | string | `3.12` | Python 版本 |
 | `ruff-version` | string | `0.16.0` | 固定的 ruff 版本。lint 規則由專案的 `pyproject.toml` 設定 |
+| `run-node` | boolean | `false` | 2.7.0 起。依 lockfile 以 npm／pnpm／yarn 安裝（`npm ci`、`--frozen-lockfile`、`--immutable`），再依序執行 `node-scripts`。沒有 lockfile 時失敗 |
+| `node-version` | string | `""` | Node 版本。空白時依序採用工作目錄的 `.nvmrc`、`.node-version`、`22` |
+| `node-working-directory` | string | `.` | `package.json` 所在目錄，例如 `web` |
+| `node-scripts` | string | `lint typecheck test build` | 依序執行的 `package.json` scripts，空白分隔。未定義的略過；一項失敗仍執行其餘各項，最後判定失敗 |
 | `run-dotnet` | boolean | `false` | 執行 `dotnet restore` → `format --verify-no-changes` → `build -c Release` → `test` |
 | `dotnet-version` | string | `""` | SDK 版本，多個以換行分隔。空白時依序採用 `global.json`、專案檔的 `TargetFramework(s)`、`10.0.x` |
 | `dotnet-project` | string | `""` | `.sln` / `.slnx` / `.csproj` 路徑。空白時自動搜尋；找到兩個以上時失敗。方案內含 `docker-compose.dcproj` 時不需處理，維持空白；勿改指單一專案檔，否則方案內其他專案不會被建置與測試 |
@@ -547,7 +551,8 @@ with:
   run-shellcheck: true
 ```
 
-公版未內建的語言檢查，於專案內另建 job，使用不同 job id（例如 `node`），並視需要加入 required check。`ci` job id 不可變更。
+公版未內建的語言檢查，於專案內另建 job，使用不同 job id，並視需要加入 required check。`ci` job id 不可變更。
+另建的 job 每次至少多計 1 分鐘；Node 專案改用 `run-node`。
 
 ### 前端專案
 
@@ -556,28 +561,19 @@ with:
 | Semgrep | 涵蓋 JS / TS。`.vue` 單檔元件支援有限 |
 | OSV-Scanner、Trivy | 讀取 `package-lock.json`、`yarn.lock`、`pnpm-lock.yaml` |
 | gitleaks | 涵蓋 |
-| lint、型別檢查、測試、build | **公版尚未提供**，需於專案內自建 job |
+| lint、型別檢查、測試、build | `run-node`（2.7.0 起），在 `CI Gate` job 內執行，不另開 job |
 
 ```yaml
-  node:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@<commit SHA>
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@<commit SHA>
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-      - run: npm run lint --if-present
-      - run: npm test --if-present
-      - run: npm run build --if-present
+with:
+  run-node: true
+  # package.json 在子目錄時
+  node-working-directory: "web"
+  # 預設 "lint typecheck test build"，未定義的 script 會略過
+  node-scripts: "typecheck test build"
 ```
 
-action 須釘選 commit SHA，否則 zizmor 會回報。
+2.6.0 以前在呼叫端另建 `node` job（或另一支 workflow）的專案，改用 `run-node` 後刪除該 job：
+另一支 workflow 不受呼叫端 `pull_request.branches` 限制，發往 develop 的 PR 仍會執行並計費。
 
 ### Dockerfile
 
@@ -748,7 +744,7 @@ ci-standards/
 | workflow 安全 | zizmor | 腳本注入、危險觸發器、未釘 SHA、權限過大 | 外部工具本身的漏洞 |
 | Image CVE | Trivy image | OS 與語言套件 CVE | 尚無修正版的 CVE |
 | Dockerfile 寫法 | hadolint | 未釘版本、`latest`、shell 問題 | — |
-| 程式碼品質 | ruff、pytest、dotnet、actionlint、shellcheck | lint、建置、測試、語法 | Node 專案（尚未提供） |
+| 程式碼品質 | ruff、pytest、dotnet、Node scripts、actionlint、shellcheck | lint、建置、測試、語法 | 其他語言 |
 
 不涵蓋：WAF、EDR、SIEM、CSPM、執行期偵測、滲透測試、DAST、SBOM 簽章。
 

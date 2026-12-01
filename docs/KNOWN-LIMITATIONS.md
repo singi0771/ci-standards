@@ -8,7 +8,7 @@
 
 | 限制 | 影響 | 現在該怎麼辦 |
 |---|---|---|
-| [只內建 Python 與 .NET 的 lint/test](#ci-reusable-只內建-python-與-net-的-linttest) | 其他語言、前端（React / Vue / Node） | 安全掃描照用；CI 的 lint/test 在呼叫端自己補一個 job |
+| [只內建 Python、Node 與 .NET 的 lint/test](#ci-reusable-只內建-pythonnode-與-net-的-linttest) | 其他語言（Go、Java…） | 安全掃描照用；CI 的 lint/test 在呼叫端自己補一個 job |
 | [沒有分支保護時紅燈擋不住 merge](#沒有分支保護時紅燈擋不住-merge) | Free 方案的 private repo、公司統一管制的 repo | 照 README「無法設定分支保護時」補位 |
 | [發往 develop 的 PR 不檢查](#發往-develop-的-pr-不檢查) | develop 流程的專案（2.6.0 起的範本） | 推送前本機跑 lint／測試；要每個 PR 都檢查就把 `branches` 改成 `['**']` |
 
@@ -33,23 +33,32 @@
 
 ---
 
-## `ci-reusable` 只內建 Python 與 .NET 的 lint/test
+## `ci-reusable` 只內建 Python、Node 與 .NET 的 lint/test
 
 **狀態：🟢 已知設計取捨，不是 bug**
 
-`ci-reusable.yml` 內建兩種語言的 job，都是預設關、用到才開：
+`ci-reusable.yml` 內建三種語言的檢查，都是 `CI Gate` job 的步驟，預設關、用到才開：
 
 - Python：ruff + pytest（`run-python`）
+- Node（JS / TS）：npm／pnpm／yarn 安裝 + `package.json` 的 lint／typecheck／test／build（`run-node`，2.7.0 新增）
 - .NET（C# / F# / VB）：`dotnet format` + build + test（`run-dotnet`，2.0.0 新增）
 
 其餘語言目前沒有對應的 job。這些專案**仍然照用公版**：`actionlint` / `shellcheck` / `docker build` / `hadolint`
 都是語言無關的，安全掃描那邊（Semgrep / OSV / Trivy / gitleaks / zizmor）本來就自己認語言。
 要語言原生的 lint/test，見 [README — 專案不是 Python](../README.md#非-python-專案)。
 
-### 前端（React / Vue / Node）：安全掃描有、CI 沒有
+### 前端（React / Vue / Node）
+
+2.7.0 起由 `run-node` 檢查（README「前端專案」）。仍有的限制：
 
 | | 狀況 |
 |---|---|
+| Semgrep | ⚠️ 對 `.vue` 單檔元件的支援有限，`<script>` 裡的程式可能只掃到一部分 |
+| 沒有 lockfile | ❌ `run-node` 直接失敗：CI 裝到的版本跟本機不同，綠燈沒有意義 |
+| pnpm／yarn 的套件快取 | ⚠️ 只有 npm 開 setup-node 快取（pnpm／yarn 要在 setup-node 之前就裝好工具才能快取），安裝較慢 |
+| 一個 repo 多個 `package.json` | ⚠️ `node-working-directory` 只能指定一個目錄；其餘目錄要另外處理 |
+
+---|---|
 | Semgrep | ✅ `auto` 會挑 JS / TS 規則。⚠️ 對 `.vue` 單檔元件的支援有限，`<script>` 裡的程式可能只掃到一部分 |
 | OSV-Scanner、Trivy（檔案系統） | ✅ 讀 `package-lock.json` / `yarn.lock` / `pnpm-lock.yaml` |
 | gitleaks | ✅ 不分語言 |

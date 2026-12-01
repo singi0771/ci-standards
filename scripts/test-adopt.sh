@@ -76,6 +76,7 @@ has "$CI"  'run-shellcheck: true'      "run-shellcheck 依 .sh 設為 true"
 has "$CI"  'run-hadolint: true'        "run-hadolint 依 Dockerfile 設為 true"
 has "$CI"  'python-version: "3.11"'    "python-version 讀到 .python-version"
 has "$CI"  'run-dotnet: false'         "沒有 .NET 專案時 run-dotnet 為 false"
+has "$CI"  'run-node: false'           "沒有 package.json 時 run-node 為 false"
 has "$CI"  'ci-reusable.yml@v2'        "全新導入預設指向 @v2"
 has "$CI"  'ready_for_review, edited]' "範本的 pull_request 有 edited（改 base 時重跑來源分支政策）"
 has "$SEC" 'scan-docker-image: true'   "scan-docker-image 依 Dockerfile 設為 true"
@@ -89,6 +90,16 @@ hasnt ".github/workflows/branch-guard.yml" '      required-checks:' "trunk 流�
 has ".github/zizmor.yml" 'singi0771/ci-standards/*' "zizmor.yml 有建立，且放行規則指向公版"
 if [ -f ".github/pull_request_template.md" ]; then ok "pull_request_template.md 有建立"; else bad "應建立 pull_request_template.md"; fi
 if [ ! -e ".github/zizmor.yml.new" ]; then ok "全新導入不會產生多餘的 .new"; else bad "不該產生 .new"; fi
+
+# ═════════════════════════════════════════════════════════════
+printf '\n▸ 情境 A1：全新導入（Node 專案）\n'
+# ═════════════════════════════════════════════════════════════
+new_repo node
+printf '{"name":"x","scripts":{"test":"node --test"}}\n' > package.json
+printf '{"lockfileVersion":3}\n' > package-lock.json
+"$ADOPT" --std "$STD" >/dev/null
+has "$CI"  'run-node: true'            "偵測到 package.json → run-node 為 true"
+check "run-node 只出現一次（範本的註解行不算）" "$(grep -c '^      run-node:' "$CI")" "1"
 
 # ═════════════════════════════════════════════════════════════
 printf '\n▸ 情境 A2：全新導入（.NET 專案、Dockerfile 在子目錄、.python-version 帶 BOM）\n'

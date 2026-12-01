@@ -1,7 +1,7 @@
-# 中央公版：CI Reusable Workflow（Python / .NET + Docker + workflow / shell lint）
+# 中央公版：CI Reusable Workflow（Python / Node / .NET + Docker + workflow / shell lint）
 # 各專案用一行 uses: 呼叫；統一 lint + test + Docker build 檢查。
 #
-# 語言相關的檢查（Python、.NET）一律預設「關」，由呼叫端（或 adopt.sh 的偵測結果）明確打開 ——
+# 語言相關的檢查（Python、Node、.NET）一律預設「關」，由呼叫端（或 adopt.sh 的偵測結果）明確打開 ——
 # 公版不假設專案用什麼語言。語言無關的檢查（Docker、actionlint、shellcheck）也是各自開關。
 #
 # 省 Actions 分鐘的設計（GitHub 每個 job 都是「不滿一分鐘也算一分鐘」，見 docs/ACTIONS-MINUTES.md）：
@@ -24,6 +24,25 @@ on:
         description: "釘死的 ruff 版本，避免 lint 結果隨新版 ruff 漂移（要升級在這裡改）"
         type: string
         default: "0.16.0"
+      run-node:
+        description: "是否跑 Node（JS / TS）的 install + package.json scripts（lint、typecheck、test、build，有定義才跑）"
+        type: boolean
+        default: false
+      node-version:
+        description: >-
+          Node 版本（例如 22）。留空：工作目錄有 .nvmrc 或 .node-version 就照它，都沒有用 22
+        type: string
+        default: ""
+      node-working-directory:
+        description: "package.json 所在目錄（相對 repo 根目錄），前端放子目錄時填，例如 web"
+        type: string
+        default: "."
+      node-scripts:
+        description: >-
+          依序執行的 package.json scripts，空白隔開。package.json 沒定義的會略過；
+          一項失敗仍會跑完其餘各項再判定失敗
+        type: string
+        default: "lint typecheck test build"
       run-dotnet:
         description: "是否跑 .NET（C# / F#）的 restore + build + test"
         type: boolean
@@ -250,6 +269,7 @@ jobs:
     env:
       # 各項檢查「是否在這個 job 裡跑」，步驟的 if 與最後的判定都看它
       RUN_PYTHON: ${{ inputs.run-python }}
+      RUN_NODE: ${{ inputs.run-node }}
       RUN_DOTNET_HERE: ${{ inputs.run-dotnet && inputs.dotnet-runner == 'ubuntu-latest' }}
       RUN_DOTNET_JOB: ${{ inputs.run-dotnet && inputs.dotnet-runner != 'ubuntu-latest' }}
       RUN_DOTNET_FORMAT: ${{ inputs.run-dotnet-format }}
@@ -487,6 +507,123 @@ jobs:
             echo "⚠️ 沒有任何測試" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$EXIT" -ne 0 ]; then
             exit "$EXIT"
+          fi
+
+      # ── Node install + scripts（2.7.0）─────────────────────────────────────
+      # 套件管理工具看 lockfile 決定：pnpm-lock.yaml → pnpm、yarn.lock → yarn、
+      # package-lock.json / npm-shrinkwrap.json → npm。沒有 lockfile 直接紅燈：
+      # CI 裝到的版本跟本機不同，綠燈沒有意義，也擋不住被動過手腳的新版。
+      - name: "Node: 決定版本與套件管理工具"
+        id: node-plan
+        if: ${{ env.RUN_NODE == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          NODE_DIR: ${{ inputs.node-working-directory }}
+          NODE_VERSION_INPUT: ${{ inputs.node-version }}
+        run: |
+          if [ ! -f "$NODE_DIR/package.json" ]; then
+            echo "::error::node-working-directory \`$NODE_DIR\` 底下沒有 package.json"
+            exit 1
+          fi
+          cd "$NODE_DIR"
+          if [ -f pnpm-lock.yaml ]; then PM=pnpm; LOCK=pnpm-lock.yaml
+          elif [ -f yarn.lock ]; then PM=yarn; LOCK=yarn.lock
+          elif [ -f package-lock.json ]; then PM=npm; LOCK=package-lock.json
+          elif [ -f npm-shrinkwrap.json ]; then PM=npm; LOCK=npm-shrinkwrap.json
+          else
+            echo "::error::$NODE_DIR 沒有 lockfile（package-lock.json / pnpm-lock.yaml / yarn.lock），請在本機安裝後把 lockfile commit 進來"
+            exit 1
+          fi
+          VERSION=""; VERSION_FILE=""
+          if [ -n "$NODE_VERSION_INPUT" ]; then VERSION="$NODE_VERSION_INPUT"
+          elif [ -f .nvmrc ]; then VERSION_FILE="$NODE_DIR/.nvmrc"
+          elif [ -f .node-version ]; then VERSION_FILE="$NODE_DIR/.node-version"
+          else VERSION="22"
+          fi
+          # setup-node 的 pnpm / yarn 快取要求那個工具在 setup-node 之前就裝好，只有 npm 開快取
+          CACHE=""; if [ "$PM" = npm ]; then CACHE=npm; fi
+          {
+            echo "pm=$PM"
+            echo "lockfile=$NODE_DIR/$LOCK"
+            echo "version=$VERSION"
+            echo "version-file=$VERSION_FILE"
+            echo "cache=$CACHE"
+          } >> "$GITHUB_OUTPUT"
+          echo "套件管理工具：$PM（$LOCK）；Node：${VERSION:-$VERSION_FILE}"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: node-setup
+        if: ${{ env.RUN_NODE == 'true' && steps.node-plan.outcome == 'success' }}
+        continue-on-error: true
+        with:
+          node-version: ${{ steps.node-plan.outputs.version }}
+          node-version-file: ${{ steps.node-plan.outputs.version-file }}
+          cache: ${{ steps.node-plan.outputs.cache }}
+          cache-dependency-path: ${{ steps.node-plan.outputs.lockfile }}
+      - name: "Node: Install deps"
+        id: node-install
+        if: ${{ env.RUN_NODE == 'true' && steps.node-setup.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          NODE_DIR: ${{ inputs.node-working-directory }}
+          PM: ${{ steps.node-plan.outputs.pm }}
+          # Node 25 起不再內附 corepack，需要時才裝（版本釘死）
+          COREPACK_VERSION: "0.31.0"
+          # corepack 第一次下載 pnpm / yarn 時不要停下來等確認
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+        run: |
+          cd "$NODE_DIR"
+          if [ "$PM" != npm ]; then
+            command -v corepack >/dev/null || npm install -g "corepack@$COREPACK_VERSION"
+            corepack enable
+          fi
+          case "$PM" in
+            npm)  npm ci ;;
+            pnpm) pnpm install --frozen-lockfile ;;
+            yarn)
+              # Yarn Berry（有 .yarnrc.yml）用 --immutable，Yarn 1 用 --frozen-lockfile
+              if [ -f .yarnrc.yml ]; then yarn install --immutable; else yarn install --frozen-lockfile; fi ;;
+          esac
+      - name: "Node: Run scripts"
+        id: node-run
+        if: ${{ env.RUN_NODE == 'true' && steps.node-install.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          NODE_DIR: ${{ inputs.node-working-directory }}
+          PM: ${{ steps.node-plan.outputs.pm }}
+          NODE_SCRIPTS: ${{ inputs.node-scripts }}
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+        run: |
+          cd "$NODE_DIR"
+          RAN=0; FAILED=""
+          {
+            echo "## 🟩 Node scripts（$PM）"
+            echo ""
+            echo "| script | 結果 |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for s in $NODE_SCRIPTS; do
+            # 只跑 package.json 有定義的 script
+            if ! node -e 'const s=require("./package.json").scripts||{};process.exit(Object.prototype.hasOwnProperty.call(s,process.argv[1])?0:1)' "$s"; then
+              echo "| $s | 未定義，略過 |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            RAN=$((RAN + 1))
+            echo "::group::$PM run $s"
+            if "$PM" run "$s"; then R="✅"; else R="❌"; FAILED="$FAILED $s"; fi
+            echo "::endgroup::"
+            echo "| $s | $R |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          # 跟 pytest 沒有測試一樣：還沒寫 script 的專案不該永遠紅著，但要看得到
+          if [ "$RAN" -eq 0 ]; then
+            echo "::warning::package.json 沒有定義任何要跑的 script（$NODE_SCRIPTS）"
+            echo "⚠️ 沒有執行任何 script" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$FAILED" ]; then
+            echo "::error::Node script 失敗：$FAILED"
+            exit 1
           fi
 
       # ── .NET build + test（dotnet-runner 是 ubuntu-latest 時在這裡跑）────────
@@ -727,6 +864,8 @@ jobs:
           SHELLCHECK: ${{ steps.shellcheck.outcome }}
           PY_RUFF: ${{ steps.py-ruff.outcome }}
           PY_TEST: ${{ steps.py-test.outcome }}
+          NODE_INSTALL: ${{ steps.node-install.outcome }}
+          NODE_RUN: ${{ steps.node-run.outcome }}
           DOTNET_FORMAT: ${{ steps.dotnet-format.outcome }}
           DOTNET_TEST: ${{ steps.dotnet-test.outcome }}
           DOTNET_JOB: ${{ needs.dotnet.result }}
@@ -770,6 +909,7 @@ jobs:
           check "actionlint"                         "$RUN_ACTIONLINT"  "$ACTIONLINT"
           check "shellcheck"                         "$RUN_SHELLCHECK"  "$SHELLCHECK"
           check "Python lint + test"                 "$RUN_PYTHON"      "$PY_RUFF" "$PY_TEST"
+          check "Node install + scripts"             "$RUN_NODE"        "$NODE_INSTALL" "$NODE_RUN"
           check ".NET build + test"                  "$RUN_DOTNET_HERE" "$DN_FMT" "$DOTNET_TEST"
           check ".NET build + test（獨立 job）"       "$RUN_DOTNET_JOB"  "$DOTNET_JOB"
           check "Docker build check（含 hadolint）"   "$RUN_DOCKER"      "$DOCKER_LIST" "$DK_LINT" "$DOCKER_BUILD"

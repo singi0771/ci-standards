@@ -301,6 +301,7 @@ Write-Host ("  模式         : {0}" -f $Mode)
 Write-Host ("  Dockerfile   : {0}" -f (B $HasDockerfile))
 Write-Host ("  Python       : {0} (版本 {1})" -f (B $HasPy), $PyVer)
 Write-Host ("  shell script : {0}" -f (B $HasSh))
+Write-Host ("  Node         : {0} (根目錄 package.json)" -f (B $HasNpm))
 Write-Host ("  .NET         : {0} (方案檔 {1}、專案檔 {2})" -f (B $HasDotnet), $DotnetSln, $DotnetProj)
 if ($DotnetSln -gt 1 -or ($DotnetSln -eq 0 -and $DotnetProj -gt 1)) {
   Warn '找到不只一個 .NET 方案 / 專案檔，公版無法自動決定要建置哪一個 —— 導入後請在 ci.yml 的 with: 加上 dotnet-project: "<路徑>"'
@@ -484,6 +485,7 @@ function Set-WithBlock([string[]]$Lines, [string[]]$Additions) {
 $CiAdditions = @(
   ('run-python: {0}'       -f (B $HasPy)),
   ('python-version: "{0}"' -f $PyVer),
+  ('run-node: {0}'         -f (B $HasNpm)),
   ('run-dotnet: {0}'       -f (B $HasDotnet)),
   ('run-docker-build: {0}' -f (B $HasDockerfile)),
   ('run-hadolint: {0}'     -f (B $HasDockerfile)),

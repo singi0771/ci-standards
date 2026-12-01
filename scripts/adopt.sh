@@ -263,6 +263,7 @@ info "  模式         : $MODE $( [ "$MODE" = upgrade ] && echo '（已有呼叫
 info "  Dockerfile   : $HAS_DOCKERFILE"
 info "  Python       : ${HAS_PY}（版本 ${PYVER}）"
 info "  shell script : $HAS_SH"
+info "  Node         : ${HAS_NPM}（根目錄 package.json）"
 info "  .NET         : ${HAS_DOTNET}（方案檔 ${DOTNET_SLN}、專案檔 ${DOTNET_PROJ}）"
 if [ "$DOTNET_SLN" -gt 1 ] || { [ "$DOTNET_SLN" -eq 0 ] && [ "$DOTNET_PROJ" -gt 1 ]; }; then
   warn "找到不只一個 .NET 方案 / 專案檔，公版無法自動決定要建置哪一個 —— 導入後請在 ci.yml 的 with: 加上 dotnet-project: \"<路徑>\""
@@ -422,6 +423,7 @@ PROJECT_OWNED="pull_request_template.md dependabot.yml zizmor.yml"
 
 CI_ADDITIONS="run-python: $HAS_PY
 python-version: \"$PYVER\"
+run-node: $HAS_NPM
 run-dotnet: $HAS_DOTNET
 run-docker-build: $HAS_DOCKERFILE
 run-hadolint: $HAS_DOCKERFILE

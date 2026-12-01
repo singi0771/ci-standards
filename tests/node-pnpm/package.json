@@ -1,0 +1,11 @@
+{
+  "name": "ci-self-test-node-pnpm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ci-standards 自我測試：run-node 的 pnpm 路徑（無相依套件、經 corepack 依 packageManager 啟用）",
+  "packageManager": "pnpm@10.18.3",
+  "scripts": {
+    "typecheck": "node --check calc.js && node --check calc.test.js",
+    "test": "node --test"
+  }
+}
