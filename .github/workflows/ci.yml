@@ -32,10 +32,13 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base != null)) }}
     uses: ./.github/workflows/ci-reusable.yml
     with:
-      # 本 repo 的產品是 workflow 與 shell script；Python / .NET / Docker 三條路徑
+      # 本 repo 的產品是 workflow 與 shell script；Python / Node / .NET / Docker 四條路徑
       # 用 tests/ 底下的最小範例跑，公版每項檢查都要實際執行，不能是 skipped。
       # Python：ruff 與 pytest 在 repo 根目錄執行，會找到 tests/python
       run-python: true
+      # Node：tests/node 是無相依套件的最小範例；有 .nvmrc，順便測「node-version 留空 → 照 .nvmrc」
+      run-node: true
+      node-working-directory: "tests/node"
       # .NET：dotnet-version 留空，依 csproj 的 TargetFramework 安裝 SDK
       run-dotnet: true
       dotnet-project: "tests/dotnet/CiSelfTest.csproj"
@@ -63,4 +66,16 @@ jobs:
       run-dotnet: true
       dotnet-project: "tests/dotnet/CiSelfTest.csproj"
       dotnet-runner: "windows-latest"
+      run-docker-build: false
+
+  # run-node 的 pnpm 路徑（corepack 依 packageManager 啟用、--frozen-lockfile）。上面的 ci 測 npm 與 .nvmrc。
+  # 公開 repo 多一個 job 不計費；check 名稱是 ci-node-pnpm / CI Gate，不設成 required。
+  ci-node-pnpm:
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base != null)) }}
+    uses: ./.github/workflows/ci-reusable.yml
+    with:
+      run-node: true
+      node-working-directory: "tests/node-pnpm"
+      node-version: "22"
+      node-scripts: "typecheck test"
       run-docker-build: false
