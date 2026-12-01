@@ -56,6 +56,7 @@
 | Semgrep | ⚠️ 對 `.vue` 單檔元件的支援有限，`<script>` 裡的程式可能只掃到一部分 |
 | 沒有 lockfile | ❌ `run-node` 直接失敗：CI 裝到的版本跟本機不同，綠燈沒有意義 |
 | pnpm／yarn 的套件快取 | ⚠️ 只有 npm 開 setup-node 快取（pnpm／yarn 要在 setup-node 之前就裝好工具才能快取），安裝較慢 |
+| pnpm／yarn 搭配 Node 25 以上 | ❌ Node 25 起不再內附 corepack，`run-node` 不臨時安裝（lockfile 以外的套件），改用 Node 24 以下 |
 | 一個 repo 多個 `package.json` | ⚠️ `node-working-directory` 只能指定一個目錄；其餘目錄要另外處理 |
 
 ---|---|

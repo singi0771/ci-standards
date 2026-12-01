@@ -27,7 +27,7 @@
 ### 新增
 - `ci-reusable.yml`：`run-node`、`node-version`、`node-working-directory`、`node-scripts` 四個 input（預設關）。
   - 依 lockfile 決定套件管理工具：`pnpm-lock.yaml` → `pnpm install --frozen-lockfile`、`yarn.lock` → `yarn install --immutable`（Yarn 1 為 `--frozen-lockfile`）、
-    `package-lock.json`／`npm-shrinkwrap.json` → `npm ci`；沒有 lockfile 失敗。pnpm／yarn 經 corepack 啟用（Node 25 起未內附時安裝釘版的 corepack）。
+    `package-lock.json`／`npm-shrinkwrap.json` → `npm ci`；沒有 lockfile 失敗。pnpm／yarn 經 Node 內附的 corepack 啟用；Node 25 起不再內附，pnpm／yarn 專案請用 Node 24 以下（不在 CI 臨時安裝 corepack）。
   - `node-version` 空白時依序採用 `.nvmrc`、`.node-version`、`22`。
   - 依序執行 `node-scripts`（預設 `lint typecheck test build`）中 `package.json` 有定義的 script；一項失敗仍執行其餘各項，結果列在 job summary。
     一個都沒定義時通過並顯示警告（比照 pytest 沒有測試）。

@@ -568,14 +568,17 @@ jobs:
         env:
           NODE_DIR: ${{ inputs.node-working-directory }}
           PM: ${{ steps.node-plan.outputs.pm }}
-          # Node 25 起不再內附 corepack，需要時才裝（版本釘死）
-          COREPACK_VERSION: "0.31.0"
           # corepack 第一次下載 pnpm / yarn 時不要停下來等確認
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
         run: |
           cd "$NODE_DIR"
           if [ "$PM" != npm ]; then
-            command -v corepack >/dev/null || npm install -g "corepack@$COREPACK_VERSION"
+            # pnpm / yarn 經 Node 內附的 corepack 啟用。Node 25 起不再內附，不在 CI 臨時安裝
+            # （lockfile 以外的套件安裝，zizmor adhoc-packages），請改用 Node 24 以下
+            if ! command -v corepack >/dev/null; then
+              echo "::error::這個 Node 版本沒有內附 corepack，無法啟用 $PM。請把 node-version（或 .nvmrc）設為 24 以下"
+              exit 1
+            fi
             corepack enable
           fi
           case "$PM" in
