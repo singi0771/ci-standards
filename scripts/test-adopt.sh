@@ -489,10 +489,8 @@ OUT="$("$ADOPT" --std "$STD" 2>&1)"
 case "$OUT" in *"分支流程     : develop"*) ok "有 develop 分支時自動判斷為 develop 流程" ;; *) bad "沒有判斷成 develop 流程" ;; esac
 has "$CI"    "restricted-base-branches: \"$PRODB\""      "develop 流程：ci.yml 加上 restricted-base-branches（正式分支）"
 has "$CI"    'allowed-head-branches: "develop hotfix/* dependabot/*"' "develop 流程：ci.yml 加上 allowed-head-branches"
-has "$GUARD" "branches: [$PRODB, develop]"               "develop 流程：branch-guard 守正式分支與 develop"
-# shellcheck disable=SC2016  # 故意不展開：比對的是檔案裡的 ${{ }} 原文
-has "$GUARD" '      required-checks: ${{ github.ref_name != '"'develop'"' && '"'ci / CI Gate,security / Security Gate'"' || '"''"' }}' \
-                                                         "develop 流程：合併進 develop 時 Branch Guard 不檢查 Gate"
+has "$GUARD" "    branches: [$PRODB]"                    "develop 流程：branch-guard 只守正式分支，不守 develop"
+hasnt "$GUARD" '      required-checks:'                  "develop 流程：branch-guard 不加 required-checks（用預設的兩個 Gate）"
 has "$CI"    "    branches: [$PRODB]"                    "develop 流程：ci.yml 只在發到正式分支的 PR 執行"
 case "$OUT" in *"develop 的分支保護不能要求 Gate"*) ok "develop 流程：提醒 develop 的分支保護不要求 Gate" ;; *) bad "沒有提醒 develop 的分支保護" ;; esac
 check "develop 流程：dependabot 每一項都發到 develop" "$(grep -c 'target-branch: "develop"' "$DEP")" "3"
@@ -524,20 +522,29 @@ has "$CI" 'restricted-base-branches: "main"' "--flow develop 沒有 develop 分�
 case "$OUT" in *"git branch develop origin/main"*) ok "沒有 develop 分支時提示建立指令" ;; *) bad "沒有提示建立 develop" ;; esac
 if "$ADOPT" --std "$STD" --flow gitflow >/dev/null 2>&1; then bad "--flow 不合法時應中止"; else ok "--flow 只接受 develop / trunk"; fi
 
-# 升級：develop 流程補上缺的政策與守 develop；使用者自訂的分支寫法不動
+# 升級：develop 流程補上缺的政策；2.2.0～2.7.0 寫入的守 develop 設定移除；使用者自訂的分支寫法不動
 new_repo flow-upgrade
 git branch develop
 mkdir -p .github/workflows
-printf 'on:\n  push:\n    branches: [main]\njobs:\n  guard:\n    uses: singi0771/ci-standards/.github/workflows/branch-guard-reusable.yml@v2\n    with:\n      notify: "@owner"\n' > "$GUARD"
+# shellcheck disable=SC2016  # 故意不展開：寫進 fixture 的就是 ${{ }} 原文
+printf '%s\n' 'on:' '  push:' '    branches: [main, develop]' 'jobs:' '  guard:' \
+  '    uses: singi0771/ci-standards/.github/workflows/branch-guard-reusable.yml@v2' '    with:' \
+  '      notify: "@owner"' \
+  "      required-checks: \${{ github.ref_name != 'develop' && 'ci / CI Gate,security / Security Gate' || '' }}" > "$GUARD"
 printf 'jobs:\n  ci:\n    uses: singi0771/ci-standards/.github/workflows/ci-reusable.yml@v2\n    with:\n      run-python: false\n' > "$CI"
 OUT="$("$ADOPT_RAW" --std "$STD" --prod main 2>&1)"
-has "$GUARD" 'branches: [main, develop]'      "升級：只守正式分支的 branch-guard 補上 develop"
+has "$GUARD" '    branches: [main]'           "升級：2.7.0 以前寫入的 [main, develop] 改回只守正式分支"
+hasnt "$GUARD" '      required-checks:'       "升級：2.7.0 以前寫入的 develop 用 required-checks 移除"
 has "$GUARD" 'notify: "@owner"'               "升級：既有 notify 保留"
-# shellcheck disable=SC2016  # 故意不展開：比對的是檔案裡的 ${{ }} 原文
-has "$GUARD" '      required-checks: ${{ github.ref_name != '"'develop'" "升級：develop 流程的 branch-guard 補上 required-checks"
 check "升級：notify 仍只有一行" "$(grep -c 'notify:' "$GUARD")" "1"
 has "$CI"    'restricted-base-branches: "main"' "升級：ci.yml 補上來源分支政策"
-case "$OUT" in *"加上來源分支政策"*"on.push.branches 加上 develop"*) ok "升級時報告列出分支流程的變更" ;; *) bad "升級報告沒有列出分支流程變更（實際輸出：${OUT}）" ;; esac
+case "$OUT" in *"加上來源分支政策"*"on.push.branches 移除 develop"*"移除只為 develop 設的 required-checks"*) ok "升級時報告列出分支流程的變更" ;; *) bad "升級報告沒有列出分支流程變更（實際輸出：${OUT}）" ;; esac
+# 使用者自己改過的 required-checks 不動
+new_repo flow-custom-req
+mkdir -p .github/workflows
+printf 'on:\n  push:\n    branches: [main, develop]\njobs:\n  guard:\n    uses: singi0771/ci-standards/.github/workflows/branch-guard-reusable.yml@v2\n    with:\n      notify: "@owner"\n      required-checks: "ci / CI Gate"\n' > "$GUARD"
+"$ADOPT_RAW" --std "$STD" --prod main >/dev/null
+has "$GUARD" '      required-checks: "ci / CI Gate"' "升級：使用者自訂的 required-checks 保留"
 new_repo flow-custom
 git branch develop
 mkdir -p .github/workflows

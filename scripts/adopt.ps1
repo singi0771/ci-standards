@@ -506,11 +506,8 @@ $SecAdditions = @(
 )
 $GuardAdditions = @()
 if ($Notify) { $GuardAdditions = @(('notify: "{0}"' -f $Notify)) }
-# develop 流程（2.6.0 起，與 adopt.sh 一致）：發到 develop 的 PR 不跑 CI／Security，合併進 develop 時只檢查是否經 PR。
-# 必須寫成 != 'develop' && '<check>' || ''：反過來寫的話 '' 是 false，永遠拿到 || 後面那串。
-if ($Flow -eq 'develop') {
-  $GuardAdditions += 'required-checks: ${{ github.ref_name != ''develop'' && ''ci / CI Gate,security / Security Gate'' || '''' }}'
-}
+# 2.2.0～2.7.0 develop 流程寫入的守 develop 設定（2.8.0 起只守正式分支），升級時整行相同才移除（與 adopt.sh 一致）
+$OldGuardReqLine = '      required-checks: ${{ github.ref_name != ''develop'' && ''ci / CI Gate,security / Security Gate'' || '''' }}'
 # Branch Guard 一定要有通知對象：沒有分支保護時，直接 push、強制 merge 只能靠它發現。
 # 既有 branch-guard.yml 的 notify 已有值才可以不給 -Notify（與 adopt.sh 一致）。
 $GuardFile = '.github\workflows\branch-guard.yml'
@@ -521,9 +518,8 @@ if (-not $Notify) {
 }
 $NotifyMsg = "必須指定 -Notify：Branch Guard 在直接 push、強制 push、Gate 沒綠就 merge 時開 Issue 通知這些人。`n" +
              '    例：-Notify "@帳號 @組織/team"（GitHub 帳號或 team，通常是專案負責人）'
-# 要守的分支：正式分支；develop 流程連 develop 一起守
+# 要守的分支：只守正式分支（2.8.0 起不守 develop：develop 的變更在發版 PR 一次檢查）
 $GuardBranches = "[$Prod]"
-if ($Flow -eq 'develop') { $GuardBranches = "[$Prod, develop]" }
 
 # ── 兩類檔案，兩種策略（與 adopt.sh 一致）────────────────────
 # Configured：真的帶專案設定（severity / python-version / 自訂 cron…）→ 就地合併。
@@ -614,11 +610,7 @@ foreach ($n in $Configured) {
     $found = $false
     $before = Read-Lines $dst
     $hadPolicy = [bool]($before | Where-Object { $_ -cmatch '^      restricted-base-branches:' })
-    $hadReq = [bool]($before | Where-Object { $_ -cmatch '^      required-checks:' })
     $lines = Merge-WithBlock $before $known $adds ([ref]$dropped) ([ref]$found)
-    if ($n -eq 'branch-guard.yml' -and -not $hadReq -and ($lines | Where-Object { $_ -cmatch '^      required-checks:' })) {
-      $BranchReport += '    branch-guard.yml -> 合併進 develop 時不檢查 Gate（發到 develop 的 PR 不跑 CI／Security）'
-    }
     if ($n -eq 'ci.yml' -and $Flow -eq 'develop' -and -not $hadPolicy -and ($lines | Where-Object { $_ -cmatch '^      restricted-base-branches:' })) {
       $BranchReport += ("    ci.yml -> 加上來源分支政策：{0} 只收 develop、hotfix/*、dependabot/* 的 PR" -f $Prod)
     }
@@ -628,10 +620,14 @@ foreach ($n in $Configured) {
     if ($n -eq 'branch-guard.yml' -and $Notify) {
       $lines = Set-Line $lines '      notify: ""' ('      ' + $GuardAdditions[0])
     }
-    # develop 流程而既有的只守正式分支 → 把 develop 加進去；其他寫法是使用者自訂的，不動
-    if ($n -eq 'branch-guard.yml' -and $Flow -eq 'develop' -and ($lines -ccontains "    branches: [$Prod]")) {
-      $lines = Set-Line $lines "    branches: [$Prod]" "    branches: $GuardBranches"
-      $BranchReport += '    branch-guard.yml -> on.push.branches 加上 develop'
+    # 2.8.0 起不守 develop：只移除導入腳本原樣寫入的兩行，其他寫法是使用者自訂的，不動
+    if ($n -eq 'branch-guard.yml' -and ($lines -ccontains "    branches: [$Prod, develop]")) {
+      $lines = Set-Line $lines "    branches: [$Prod, develop]" "    branches: $GuardBranches"
+      $BranchReport += '    branch-guard.yml -> on.push.branches 移除 develop（develop 的變更於發版 PR 檢查）'
+    }
+    if ($n -eq 'branch-guard.yml' -and ($lines -ccontains $OldGuardReqLine)) {
+      $lines = @($lines | Where-Object { $_ -cne $OldGuardReqLine })
+      $BranchReport += '    branch-guard.yml -> 移除只為 develop 設的 required-checks（改用預設的兩個 Gate）'
     }
     Write-TextFile $dst (Join-Lines $lines)
     foreach ($k in $dropped) { $DroppedReport += ("    {0} -> 移除已廢除的 input: {1}" -f $n, $k) }
@@ -809,7 +805,7 @@ Write-Host "  計費：每個 job 不滿 1 分鐘以 1 分鐘計；同一帳號�
 Write-Host "        （Free 方案約 2,000 分鐘 Linux）。"
 Write-Host "  PR -> $Prod 每次推送（CI Gate＋Security Gate）      ：最少 2 分鐘"
 if ($Flow -eq 'develop') {
-  Write-Host "  功能分支 -> develop：PR 不跑檢查，合併後 Branch Guard  ：最少 1 分鐘"
+  Write-Host "  功能分支 -> develop：PR 與合併都不跑 Actions          ：0 分鐘"
   Write-Host "  develop -> $Prod 發版，推送 1 次後合併（＋Branch Guard）：最少 3 分鐘"
 } else {
   Write-Host "  PR -> $Prod，推送 1 次後合併（＋Branch Guard）        ：最少 3 分鐘"
