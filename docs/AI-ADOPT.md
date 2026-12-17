@@ -55,7 +55,7 @@ bash /tmp/adopt.sh --notify "@帳號" --flow develop
 | 檔案 | 內容 |
 |---|---|
 | `ci.yml`、`security.yml` | `run-*` 開關；`develop` 流程另設來源分支政策（正式分支只收 develop、`hotfix/*`、`dependabot/*` 的 PR） |
-| `branch-guard.yml` | `notify`；守護分支為正式分支，`develop` 流程另加 develop |
+| `branch-guard.yml` | `notify`；只守正式分支（develop 的變更於發版 PR 檢查） |
 | `dependabot.yml` | 只列專案實際使用的生態系；`develop` 流程每一項設 `target-branch: "develop"` |
 | `zizmor.yml`、`pull_request_template.md` | 範本 |
 
@@ -75,7 +75,7 @@ bash /tmp/adopt.sh --notify "@帳號" --flow develop
 
 1. 提交 `.github/` 變更，PR 發往 develop（`trunk` 流程發往正式分支）。
 2. 等待 `ci / CI Gate`、`security / Security Gate`。
-   develop 流程（2.6.0 起）發往 develop 的 PR 不跑 CI／Security，只會看到 Branch Guard：
+   develop 流程（2.6.0 起）發往 develop 的 PR 不跑 CI／Security，合併後也不跑 Branch Guard：
    合併導入 PR 後開 develop → 正式分支的 PR，第一次掃描在那裡執行。修正一樣發到 develop，發版 PR 會自動重跑。
 3. 失敗時依 [README — 疑難排解](../README.md#疑難排解)、[誤判抑制](../README.md#誤判抑制) 處理，將原因與修法告知使用者後修在同一個 PR。
    **不得**關閉或刪除掃描 job、以 `.semgrepignore` 排除主要程式檔等方式讓 Gate 轉綠。
