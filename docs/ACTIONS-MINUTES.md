@@ -61,12 +61,12 @@
 | 發往正式分支的 PR 每次推送（CI Gate＋Security Gate） | 2 分鐘 |
 | 發往正式分支的 PR 推送 1 次後合併（＋Branch Guard） | 3 分鐘 |
 | 發往正式分支的 PR 推送 N 次後合併 | 2N＋1 分鐘 |
-| 功能分支 → develop 合併（PR 不執行，合併後 Branch Guard） | 1 分鐘 |
+| 功能分支 → develop 合併（PR 不執行；Branch Guard 不守 develop） | 0 分鐘 |
 | develop 流程發版一次（發版 PR 推送 1 次後合併） | 3 分鐘（另加 Release Tag 1 分鐘） |
 | 每週排程重掃 | 每次 1 分鐘，約 5 分鐘／月 |
 
-月用量粗估：`(發往正式分支的 PR 推送次數 × 2) + (合併次數 × 1) + 5`，有 Dockerfile 時推送次數改乘 4～6。
-develop 流程下，功能 PR 只計合併時的 Branch Guard；發版 PR 開著時 develop 每次前進都會讓它重跑一次。
+月用量粗估：`(發往正式分支的 PR 推送次數 × 2) + (合併進正式分支的次數 × 1) + 5`，有 Dockerfile 時推送次數改乘 4～6。
+develop 流程下，功能 PR 不計分鐘（2.8.0 起合併進 develop 也不跑 Branch Guard）；發版 PR 開著時 develop 每次前進都會讓它重跑一次。
 同一帳號底下的私有 repo 用量相加，與每月額度比較。
 
 ## 查看實際用量

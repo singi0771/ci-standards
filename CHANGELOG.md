@@ -12,6 +12,34 @@
 
 ---
 
+## [2.8.0] — 2026-12-17
+
+Branch Guard 不再守 develop：develop 的變更在發版 PR 一次檢查，功能分支合併進 develop 不再耗用 Actions 分鐘。
+判斷放在公版，移動 `v2` 後所有專案即生效，不需重跑導入腳本。
+
+### 需要專案動作
+無。以下為選擇性：
+- 重跑導入腳本可清掉不再需要的設定：`branch-guard.yml` 的 `on.push.branches` 由 `[正式分支, develop]` 改回 `[正式分支]`，
+  移除 develop 用的 `required-checks` 運算式（只處理 2.2.0～2.7.0 腳本原樣寫入的這兩行）。不清也不影響：push 到 develop 時 job 略過、不計分鐘。
+- 仍要守 develop 的專案：在 `branch-guard.yml` 的 `with:` 加 `guard-branches: "main,develop"`（逗號分隔、不加空白）。
+- 已導入專案的 PR 範本不會被覆蓋：要採用「發版前確認每週排程 Security Scan」的，手動把範本新增的那一條 checklist 加進 `.github/pull_request_template.md`。
+
+### 新增
+- `branch-guard-reusable.yml`：`guard-branches` input（預設空白）。空白時守呼叫端 `on.push` 列的分支，但 develop 除外
+  （develop 為 Default branch 時照守）；不在名單內的 push 以 job 層 `if:` 略過整個 job，不佔 runner、不計分鐘。
+- PR 範本：發版 PR 確認最近一次每週排程 Security Scan 為綠（完整 git 歷史的密鑰掃描只在排程執行）。
+
+### 變更
+- 導入腳本：develop 流程的 `branch-guard.yml` 只守正式分支，不再加 `required-checks` 運算式；
+  升級時移除 2.2.0～2.7.0 原樣寫入的 `[正式分支, develop]` 與 `required-checks` 行，使用者自訂的寫法不動。
+  Actions 分鐘數預估的「功能分支 → develop」改為 0 分鐘。
+- 本 repo 的 Branch Guard 只守 main。
+
+### 文件
+- README Branch Guard 一節、參數表、觸發條件（發版前確認排程結果的原因）；ACTIONS-MINUTES、AI-ADOPT、KNOWN-LIMITATIONS。
+
+---
+
 ## [2.7.0] — 2026-12-01
 
 `ci-reusable` 新增 Node 檢查（`run-node`），在 `CI Gate` job 內執行，取代各專案另建的 Node job／workflow。

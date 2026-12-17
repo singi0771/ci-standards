@@ -110,6 +110,9 @@ GitHub Free 方案的 **private** repo 不能用 ruleset（API 回 `403 Upgrade 
   一次發版帶了好幾個功能時，要自己找出是哪一個造成的。
 - 密鑰外洩：gitleaks 在發版 PR 才掃到，這時密鑰已在 develop 的 git 歷史裡，**必須撤銷並換新**，只刪檔案不夠。
 - develop 的分支保護不能要求 Gate（`REQUIRED_CHECKS=none`），develop 可能一段時間處於紅燈狀態。
+- 2.8.0 起 Branch Guard 不守 develop：直接 push、強制 push 到 develop 不開 Issue。
+  這些 commit 仍會在發版 PR 被掃描；要禁止，靠 develop 的分支保護（`setup-branch-protection.sh`），
+  或在呼叫端把 develop 加回 `on.push.branches` 並設 `guard-branches: "main,develop"`。
 
 **現在的做法**：推送前在本機跑 lint 與測試；發版 PR 紅燈時，修正發到 develop，發版 PR 會因來源分支更新而重跑。
 需要每個 PR 都檢查的專案，把兩支呼叫端的 `branches` 改成 `['**']`，並讓 develop 的分支保護要求兩個 Gate。

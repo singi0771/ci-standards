@@ -445,18 +445,9 @@ run-zizmor: true"
 GUARD_NOTIFY_LINE=""
 if [ -n "$NOTIFY" ]; then GUARD_NOTIFY_LINE="notify: \"$NOTIFY\""; fi
 GUARD_ADDITIONS="$GUARD_NOTIFY_LINE"
-# develop 流程（2.6.0 起）：發到 develop 的 PR 不跑 CI／Security，合併進 develop 時只檢查是否經 PR、不檢查 Gate。
-# 必須寫成 != 'develop' && '<check>' || ''：反過來寫的話 '' 是 false，永遠拿到 || 後面那串。
-# shellcheck disable=SC2016  # 故意不展開：寫進 workflow 的就是 ${{ }} 原文
-GUARD_REQ_LINE="required-checks: \${{ github.ref_name != 'develop' && 'ci / CI Gate,security / Security Gate' || '' }}"
-if [ "$FLOW" = develop ]; then
-  if [ -n "$GUARD_ADDITIONS" ]; then
-    GUARD_ADDITIONS="$GUARD_ADDITIONS
-$GUARD_REQ_LINE"
-  else
-    GUARD_ADDITIONS="$GUARD_REQ_LINE"
-  fi
-fi
+# 2.2.0～2.7.0 develop 流程寫入的守 develop 設定（2.8.0 起只守正式分支），升級時整行相同才移除
+# shellcheck disable=SC2016  # 故意不展開：比對的是 workflow 裡的 ${{ }} 原文
+OLD_GUARD_REQ_LINE="      required-checks: \${{ github.ref_name != 'develop' && 'ci / CI Gate,security / Security Gate' || '' }}"
 # Branch Guard 一定要有通知對象：沒有分支保護時，直接 push、強制 merge 只能靠它發現。
 # 既有 branch-guard.yml 的 notify 已有值才可以不給 --notify。
 GUARD_FILE=".github/workflows/branch-guard.yml"
@@ -466,9 +457,8 @@ if [ -z "$NOTIFY" ]; then
 fi
 NOTIFY_MSG="必須指定 --notify：Branch Guard 在直接 push、強制 push、Gate 沒綠就 merge 時開 Issue 通知這些人。
     例：--notify \"@帳號 @組織/team\"（GitHub 帳號或 team，通常是專案負責人）"
-# 要守的分支：正式分支；develop 流程連 develop 一起守
+# 要守的分支：只守正式分支（2.8.0 起不守 develop：develop 的變更在發版 PR 一次檢查）
 GUARD_BRANCHES="[$PROD]"
-if [ "$FLOW" = develop ]; then GUARD_BRANCHES="[$PROD, develop]"; fi
 
 plan_line() { info "  $1"; }
 
@@ -657,20 +647,19 @@ for name in $CONFIGURED; do
         fi ;;
       security.yml) filter_with_block "$dst" "$known" "$SEC_ADDITIONS" ;;
       branch-guard.yml)
-        _had_req=false
-        if grep -q '^      required-checks:' "$dst"; then _had_req=true; fi
         filter_with_block "$dst" "$known" "$GUARD_ADDITIONS"
-        if [ "$_had_req" = false ] && grep -q '^      required-checks:' "$dst"; then
-          BRANCH_REPORT="$BRANCH_REPORT
-    branch-guard.yml → 合併進 develop 時不檢查 Gate（發到 develop 的 PR 不跑 CI／Security）"
-        fi
         # 既有的 notify 有值就保留；是空的而這次有給 --notify，才補上
         if [ -n "$NOTIFY" ]; then replace_lines "$dst" '      notify: ""' "      $GUARD_NOTIFY_LINE"; fi
-        # develop 流程而既有的只守正式分支 → 把 develop 加進去；其他寫法是使用者自訂的，不動
-        if [ "$FLOW" = develop ] && has_line "$dst" "    branches: [$PROD]"; then
-          replace_lines "$dst" "    branches: [$PROD]" "    branches: $GUARD_BRANCHES"
+        # 2.8.0 起不守 develop：只移除導入腳本原樣寫入的兩行，其他寫法是使用者自訂的，不動
+        if has_line "$dst" "    branches: [$PROD, develop]"; then
+          replace_lines "$dst" "    branches: [$PROD, develop]" "    branches: $GUARD_BRANCHES"
           BRANCH_REPORT="$BRANCH_REPORT
-    branch-guard.yml → on.push.branches 加上 develop"
+    branch-guard.yml → on.push.branches 移除 develop（develop 的變更於發版 PR 檢查）"
+        fi
+        if has_line "$dst" "$OLD_GUARD_REQ_LINE"; then
+          grep -vxF -- "$OLD_GUARD_REQ_LINE" "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+          BRANCH_REPORT="$BRANCH_REPORT
+    branch-guard.yml → 移除只為 develop 設的 required-checks（改用預設的兩個 Gate）"
         fi ;;
     esac
     patch_uses "$dst"
@@ -858,7 +847,7 @@ info "  計費：每個 job 不滿 1 分鐘以 1 分鐘計；同一帳號（或�
 info "        （Free 方案約 2,000 分鐘 Linux）。"
 info "  PR → ${PROD} 每次推送（CI Gate＋Security Gate）      ：最少 2 分鐘"
 if [ "$FLOW" = develop ]; then
-  info "  功能分支 → develop：PR 不跑檢查，合併後 Branch Guard  ：最少 1 分鐘"
+  info "  功能分支 → develop：PR 與合併都不跑 Actions          ：0 分鐘"
   info "  develop → ${PROD} 發版，推送 1 次後合併（＋Branch Guard）：最少 3 分鐘"
 else
   info "  PR → ${PROD}，推送 1 次後合併（＋Branch Guard）        ：最少 3 分鐘"

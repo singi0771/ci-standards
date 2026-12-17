@@ -18,6 +18,9 @@
 - [ ] 沒有新增 public bucket、privileged container、對 0.0.0.0/0 開放的規則
 - [ ] 已確認輸入驗證與權限控管
 - [ ] 通過 Security Scan（Semgrep / Trivy / OSV / gitleaks / zizmor）
+- [ ] 發版 PR：最近一次每週排程 Security Scan 為綠
+      （Actions → Security Scan → 篩選 schedule，或 `gh run list --workflow security.yml --event schedule --limit 1`；
+      完整 git 歷史的密鑰掃描只在排程執行）
 - [ ] `ci / CI Gate` 與 `security / Security Gate` 都是綠的才 merge
       （repo 設不了分支保護時，GitHub 不會擋紅燈的 PR —— 這一條就是唯一的關卡）
 

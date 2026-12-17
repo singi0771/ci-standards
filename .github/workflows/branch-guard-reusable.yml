@@ -38,6 +38,13 @@ on:
         description: "違規 Issue 要貼的 label（不存在會自動建立）"
         type: string
         default: "branch-guard"
+      guard-branches:
+        description: >-
+          要守的分支，逗號隔開、不加空白，例如 "main,develop"（要守 develop 時才需要填）。
+          空白＝呼叫端 on.push 列的分支都守，但 develop 除外（develop 是 Default branch 時照守）：
+          develop 的變更在發版 PR 一次檢查。不在名單內的 push 整個 job 略過，不佔 runner、不計分鐘
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -47,8 +54,15 @@ jobs:
     name: Branch Guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # 分支被刪除時 after 是 0000…，沒有 commit 可查
-    if: ${{ github.event_name == 'push' && !github.event.deleted }}
+    # 分支被刪除時 after 是 0000…，沒有 commit 可查。
+    # 守哪些分支在這裡判斷（2.8.0）：on: 只能寫在呼叫端，判斷放公版才能移動 v2 就對所有專案生效。
+    if: >-
+      ${{ github.event_name == 'push' && !github.event.deleted && (
+        inputs.guard-branches == ''
+          && (github.ref_name != 'develop' || github.ref_name == github.event.repository.default_branch)
+        || inputs.guard-branches != ''
+          && contains(format(',{0},', inputs.guard-branches), format(',{0},', github.ref_name))
+      ) }}
     permissions:
       contents: read
       pull-requests: read

@@ -6,7 +6,7 @@
 - 支援私有 repo，全部使用開源工具，不需要 GitHub Advanced Security。
 - 安全掃描：Semgrep、OSV-Scanner、Trivy、gitleaks、zizmor。
 - CI：Python（ruff、pytest）、.NET（format、build、test）、Docker build 與 hadolint、actionlint、shellcheck、PR 來源分支政策。
-- Branch Guard：正式分支（develop 流程含 develop）收到直接 push、強制 push，或 Gate 未通過即 merge 時，開 Issue 通知指定人員。
+- Branch Guard：正式分支收到直接 push、強制 push，或 Gate 未通過即 merge 時，開 Issue 通知指定人員（develop 不守，其變更於發版 PR 檢查）。
 - 每條線各有一個總結 job（`Security Gate`、`CI Gate`），分支保護只需設定這兩個 required check。
 
 導入前請先閱讀 [已知限制](docs/KNOWN-LIMITATIONS.md)。由 AI 代理導入時，請其依 [`docs/AI-ADOPT.md`](docs/AI-ADOPT.md) 執行。
@@ -108,7 +108,7 @@ bash /tmp/adopt.sh --notify "@帳號 @組織/team" --flow develop
 |---|---|
 | 技術偵測 | 偵測 Python、.NET、Dockerfile、shell script，寫入對應的 `run-*` 參數 |
 | `workflows/ci.yml`、`workflows/security.yml` | 不存在則新增；已存在則升級：`uses:` 改為 `@v2`、移除已廢除的 input、補上新 input，既有設定值保留。`develop` 流程補上[來源分支政策](#來源分支政策)（正式分支只收 develop、`hotfix/*`、`dependabot/*`） |
-| `workflows/branch-guard.yml` | 不存在則新增，`notify` 寫入正規化後的名單，守護正式分支（`develop` 流程含 develop）；已存在則依上列規則升級，既有 `notify` 與自訂的 `branches` 保留 |
+| `workflows/branch-guard.yml` | 不存在則新增，`notify` 寫入正規化後的名單，只守正式分支；已存在則依上列規則升級，既有 `notify` 與自訂的 `branches` 保留。2.2.0～2.7.0 原樣寫入的 `[正式分支, develop]` 與 develop 用的 `required-checks` 移除 |
 | `dependabot.yml` | 依偵測結果產生，只列實際使用的生態系（pip、npm、nuget、docker、github-actions）；`develop` 流程每一項設 `target-branch: "develop"`。已存在則不覆蓋，另存 `.new` |
 | `zizmor.yml`、`pull_request_template.md` | 不存在則新增；已存在則不覆蓋，另存 `.new` 供比對 |
 | input 版本核對 | 本機公版查得到 `--ref` 時，核對呼叫端 `with:` 的 input 皆存在於該版；不存在者會造成 `startup_failure`，於報告列出 |
@@ -159,7 +159,7 @@ bash /tmp/adopt.sh --notify "@帳號 @組織/team" --flow develop
 - [ ] 無殘留 `.new` 檔
 - [ ] PR 上 `ci / CI Gate`、`security / Security Gate` 皆通過
 - [ ] 已設定分支保護，或已於 `CONTRIBUTING.md` / PR 範本註明「兩個 Gate 通過後才可 merge」
-- [ ] `branch-guard.yml` 的 `notify` 為實際負責人、`branches` 含正式分支（develop 流程含 develop）；repo 已啟用 Issues
+- [ ] `branch-guard.yml` 的 `notify` 為實際負責人、`branches` 含正式分支；repo 已啟用 Issues
 - [ ] develop 流程：`ci.yml` 設有 `restricted-base-branches`，`dependabot.yml` 每一項設 `target-branch: "develop"`
 - [ ] 報告中沒有「在 vX 不存在」的 input
 
@@ -373,6 +373,7 @@ Free 方案的私有 repo，或由公司統一管理、專案成員無 admin 權
 ### Branch Guard
 
 `branch-guard.yml` 於受保護分支（預設 `main`）收到 push 時執行，判定這次 push 的來源。
+2.8.0 起不守 develop：develop 的變更在發版 PR 一次檢查，push 到 develop 時整個 job 略過、不計分鐘。
 分支保護擋不住的操作（無 ruleset 的 repo、admin bypass）由此在事後揭露。
 
 | 情況 | 判定方式 |
@@ -392,7 +393,7 @@ GitHub 內建的 workflow 失敗通知只寄給觸發者，即違規者本人，
 ```yaml
 on:
   push:
-    branches: [main]          # 要守 develop 時改為 [main, develop]；不可加 paths-ignore
+    branches: [main]          # 要守 develop 時改為 [main, develop]，並設 guard-branches；不可加 paths-ignore
 
 jobs:
   guard:
@@ -411,6 +412,7 @@ jobs:
 | `notify` | `""` | 通知對象，空白分隔。空白時照常開 Issue 但不通知任何人 |
 | `required-checks` | `ci / CI Gate,security / Security Gate` | 合併當下須為 `success` 的 check，應與分支保護的 required check 相同 |
 | `label` | `branch-guard` | Issue 的 label |
+| `guard-branches` | `""` | 要守的分支，逗號分隔、不加空白（例如 `main,develop`）。空白時守 `on.push` 列的分支，但 develop 除外（develop 為 Default branch 時照守）。不在名單內的 push 略過整個 job，不計分鐘 |
 
 限制：
 
@@ -448,6 +450,10 @@ on:
 不在每個功能 PR 檢查的原因是 Actions 分鐘數：私有 repo 每個 job 不滿一分鐘以一分鐘計，同一帳號的私有 repo 共用額度（見 [`docs/ACTIONS-MINUTES.md`](docs/ACTIONS-MINUTES.md)）。
 發版 PR 檢查的是合併後的結果（`refs/pull/N/merge`），develop 累積的所有變更在此一次驗證。
 代價是 develop 上的問題要到發版 PR 才會出現，建議推送前於本機執行 lint 與測試。
+
+發版前另確認最近一次每週排程 Security Scan 為綠（`gh run list --workflow security.yml --event schedule --limit 1`）。
+發版 PR 的 gitleaks 只掃 `base..head` 範圍的 commit，完整 git 歷史只有排程掃描：gitleaks 規則更新後才認得的舊密鑰、
+未經 PR 進入正式分支的 commit，只會出現在排程結果。排程失敗時 GitHub 只通知最後修改該 workflow 的人，其他人不會收到通知。
 
 要每個 PR 都檢查（包含發往 develop 的），將兩支呼叫端的 `branches` 改為 `['**']`，並讓 develop 的分支保護要求兩個 Gate。導入腳本看到已有 `branches` 就不會改回。
 
@@ -506,7 +512,7 @@ with:
 | develop 禁止直接 push、禁止 force push 與刪除，**不要求 Gate**（發往 develop 的 PR 不執行 CI／Security） | `REQUIRED_CHECKS=none setup-branch-protection.sh <owner>/<repo> develop` | 手動（需 admin） |
 | CI／Security 只在 PR 發往 main 時執行 | `ci.yml`、`security.yml` 的 `pull_request.branches: [main]` | 導入腳本 |
 | main 只接受 develop、hotfix、Dependabot 資安更新的 PR | `restricted-base-branches: "main"`、`allowed-head-branches: "develop hotfix/* dependabot/*"` | 導入腳本 |
-| develop 也偵測直接 push；合併進 develop 時不檢查 Gate | `branch-guard.yml` 的 `on.push.branches: [main, develop]`、`required-checks: ${{ github.ref_name != 'develop' && '...' \|\| '' }}` | 導入腳本 |
+| Branch Guard 只守正式分支，develop 的變更於發版 PR 檢查 | `branch-guard.yml` 的 `on.push.branches: [main]`（公版 2.8.0 起預設略過 develop） | 導入腳本 |
 | Dependabot 版本更新 PR 發往 develop（不執行檢查，於發版 PR 一併檢查） | `dependabot.yml` 每一項 `target-branch: "develop"` | 導入腳本 |
 | 發版 PR 不破壞歷史 | develop → main 以 merge commit 合併，不使用 squash；不開「Automatically delete head branches」 | 團隊規則 |
 
